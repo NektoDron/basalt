@@ -1,8 +1,10 @@
 // src/program/serve/prompt_window.hpp - scheduling batch windows between synchronized prompt chunks.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <string>
@@ -10,7 +12,7 @@
 
 namespace basalt::program::serve {
 
-/// A prompt may release control without consuming commands belonging to another request or the serving loop.
+/// A prompt may release control without consuming the serving loop's other commands.
 inline bool prompt_yield_queue(std::deque<std::string>& lines, int slot) {
     for (auto it = lines.begin(); it != lines.end();) {
         if (it->rfind("BYIELD ", 0) != 0) { ++it; continue; }
@@ -19,6 +21,23 @@ inline bool prompt_yield_queue(std::deque<std::string>& lines, int slot) {
         if (b == slot) return true;
     }
     return false;
+}
+
+/// Admission can defer a short prompt's tail. Newly admitted slots get a bounded turn before a parked read resumes.
+template <class Slots, class Halted, class Next>
+bool prompt_first_windows(Slots& slots, Halted halted, Next next) {
+    std::vector<bool> newly_admitted;
+    for (const auto& s : slots) newly_admitted.push_back(s.active && s.produced == 0);
+    while (!halted()) {
+        bool first = false;
+        for (size_t b = 0; b < slots.size(); ++b) {
+            const auto& s = slots[b];
+            first = first || (newly_admitted[b] && s.active && s.produced < std::min<int64_t>(s.max_new, 16));
+        }
+        if (!first) return true;
+        if (!next()) return false;
+    }
+    return true;
 }
 
 /// Apply leading stops for active slots. Any other command keeps its place before the next window.

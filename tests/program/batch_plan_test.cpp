@@ -64,6 +64,24 @@ void prompt_yield() {
           "a read finds its own yield behind pending commands without consuming them");
     check(!prompt_yield_queue(commands, 1), "one yield request parks a read once");
 
+    using basalt::program::serve::prompt_first_windows;
+    struct Slot { bool active; int produced; int max_new; };
+    std::vector<Slot> slots = {{false, 0, 20}, {true, 0, 64}, {true, 3, 64}};
+    int windows = 0;
+    const auto next = [&] { if (++windows > 1) ++slots[1].produced; return true; };
+    check(prompt_first_windows(slots, [] { return false; }, next) && windows == 17 && slots[1].produced == 16 && slots[2].produced == 3,
+          "a deferred prompt gets a bounded turn without selecting an existing decoder");
+    check(prompt_first_windows(slots, [] { return false; }, next) && windows == 17,
+          "an already decoding slot needs no extra windows before a resumed read");
+    slots[1].produced = 0;
+    check(!prompt_first_windows(slots, [] { return false; }, [] { return false; }),
+          "a failed first window cannot resume the prompt");
+    check(prompt_first_windows(slots, [] { return true; }, next) && windows == 17,
+          "a cancellation takes priority over a deferred first window");
+    slots[1].max_new = 3;
+    check(prompt_first_windows(slots, [] { return false; }, next) && slots[1].produced == 3 && windows == 20,
+          "the first turn never asks a request to decode past its token limit");
+
     using basalt::model::prefill_chunk_rows;
     bool same = true;
     for (int n : {65, 4097, 8193, 108691}) {

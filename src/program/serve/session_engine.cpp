@@ -1120,13 +1120,10 @@ Flow SessionRequest::prepare_image() {
 // Positions at..to: text through the model's prompt path, or a short part before the last token as decode windows,
 // pictures as rows, then the checkpoint of a turn or root part.
 Flow SessionRequest::read_to(int64_t to) {
-    // A shorter admitted request can still owe its first window. Give it that turn before resuming a parked read.
+    // A shorter admitted request can still owe its first windows. Give it a bounded turn before the parked read.
     if (resumed_chunk > 0 && rt_.session().prefill_yieldable()) {
-        while (!runtime_.halted() && std::any_of(rt_.bs.begin(), rt_.bs.end(), [](const BSlot& s) {
-            return s.active && s.produced == 0;
-        })) {
-            if (!rt_.next_batch_window()) return Flow::error;
-        }
+        if (!prompt_first_windows(rt_.bs, [&] { return runtime_.halted(); },
+                                  [&] { return rt_.next_batch_window(); })) return Flow::error;
         if (runtime_.halted()) { cancelled = true; return Flow::quit; }
     }
     if (at == read_from)
