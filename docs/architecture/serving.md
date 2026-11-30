@@ -36,5 +36,7 @@ work, running state and draft context have landed and shared prompt workspaces h
 The session driver parks only a solo text read in its own slot, with the prompt cache enabled. Before that read
 continues, newly admitted slots with zero or one output token get a turn of up to sixteen tokens, so framing tokens
 can pass through the server's stream parser too. A parked partition belongs to the exact
-prompt; a changed suffix can reuse its valid prefix but does not inherit the partition. Adapters that do not opt in
-keep exclusive prompt reads.
+prompt; a changed suffix can reuse its valid prefix but does not inherit the partition. The extra turn runs at most
+sixty-four batch rounds, applies leading active-slot stops, and gives pending control commands their place. It is
+best-effort when a slot waits for KV room. Only single-GPU Inkling text reads opt in; other adapters keep exclusive
+prompt reads.

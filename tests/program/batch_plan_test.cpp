@@ -65,25 +65,42 @@ void prompt_yield() {
     check(!prompt_yield_queue(commands, 1), "one yield request parks a read once");
 
     using basalt::program::serve::prompt_first_windows;
-    struct Slot { bool active; int produced; int max_new; };
+    struct Slot { bool active; int produced; int max_new; bool stop = false; };
     std::vector<Slot> slots = {{false, 0, 20}, {true, 0, 64}, {true, 3, 64}};
     int windows = 0;
+    const auto ready = [] { return true; };
     const auto next = [&] { if (++windows > 1) ++slots[1].produced; return true; };
-    check(prompt_first_windows(slots, [] { return false; }, next) && windows == 17 && slots[1].produced == 16 && slots[2].produced == 3,
+    check(prompt_first_windows(slots, [] { return false; }, ready, next) && windows == 17 && slots[1].produced == 16 && slots[2].produced == 3,
           "a deferred prompt gets a bounded turn without selecting an existing decoder");
-    check(prompt_first_windows(slots, [] { return false; }, next) && windows == 17,
+    check(prompt_first_windows(slots, [] { return false; }, ready, next) && windows == 17,
           "an already decoding slot needs no extra windows before a resumed read");
     slots[1].produced = 0;
-    check(!prompt_first_windows(slots, [] { return false; }, [] { return false; }),
+    check(!prompt_first_windows(slots, [] { return false; }, ready, [] { return false; }),
           "a failed first window cannot resume the prompt");
-    check(prompt_first_windows(slots, [] { return true; }, next) && windows == 17,
+    check(prompt_first_windows(slots, [] { return true; }, ready, next) && windows == 17,
           "a cancellation takes priority over a deferred first window");
     slots[1].max_new = 3;
-    check(prompt_first_windows(slots, [] { return false; }, next) && slots[1].produced == 3 && windows == 20,
+    check(prompt_first_windows(slots, [] { return false; }, ready, next) && slots[1].produced == 3 && windows == 20,
           "the first turn never asks a request to decode past its token limit");
     slots[1].produced = 1;
-    check(prompt_first_windows(slots, [] { return false; }, next) && slots[1].produced == 3 && windows == 22,
+    check(prompt_first_windows(slots, [] { return false; }, ready, next) && slots[1].produced == 3 && windows == 22,
           "an admission's first raw token does not exhaust its initial turn");
+    slots[1].produced = 0;
+    slots[1].max_new = 64;
+    windows = 0;
+    check(prompt_first_windows(slots, [] { return false; }, ready, [&] { ++windows; ++slots[2].produced; return true; }) && windows == 64,
+          "a KV-stalled admitted slot cannot monopolize control while an older decoder advances");
+    commands = {"BSTOP 1"};
+    windows = 0;
+    check(prompt_first_windows(slots, [] { return false; }, [&] { return basalt::program::serve::prompt_window_queue(commands, slots); },
+                               [&] { ++windows; slots[1].active = !slots[1].stop; return true; }) && windows == 1 && commands.empty(),
+          "a queued stop ends the admitted slot before the parked read resumes");
+    slots[1].active = true;
+    commands = {"PMATCH 9", "BSTOP 1"};
+    windows = 0;
+    check(prompt_first_windows(slots, [] { return false; }, [&] { return basalt::program::serve::prompt_window_queue(commands, slots); },
+                               [&] { ++windows; return true; }) && windows == 0 && commands.size() == 2,
+          "pending control commands retain their place before extra first windows");
 
     using basalt::model::prefill_chunk_rows;
     bool same = true;

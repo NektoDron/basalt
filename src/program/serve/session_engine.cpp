@@ -1123,6 +1123,7 @@ Flow SessionRequest::read_to(int64_t to) {
     // A shorter admitted request can still owe its first windows. Give it a bounded turn before the parked read.
     if (resumed_chunk > 0 && rt_.session().prefill_yieldable()) {
         if (!prompt_first_windows(rt_.bs, [&] { return runtime_.halted(); },
+                                  [&] { return rt_.prompt_window_ready(); },
                                   [&] { return rt_.next_batch_window(); })) return Flow::error;
         if (runtime_.halted()) { cancelled = true; return Flow::quit; }
     }
