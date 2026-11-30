@@ -81,6 +81,9 @@ void prompt_yield() {
     slots[1].max_new = 3;
     check(prompt_first_windows(slots, [] { return false; }, next) && slots[1].produced == 3 && windows == 20,
           "the first turn never asks a request to decode past its token limit");
+    slots[1].produced = 1;
+    check(prompt_first_windows(slots, [] { return false; }, next) && slots[1].produced == 3 && windows == 22,
+          "an admission's first raw token does not exhaust its initial turn");
 
     using basalt::model::prefill_chunk_rows;
     bool same = true;

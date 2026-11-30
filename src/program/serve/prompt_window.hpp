@@ -27,7 +27,7 @@ inline bool prompt_yield_queue(std::deque<std::string>& lines, int slot) {
 template <class Slots, class Halted, class Next>
 bool prompt_first_windows(Slots& slots, Halted halted, Next next) {
     std::vector<bool> newly_admitted;
-    for (const auto& s : slots) newly_admitted.push_back(s.active && s.produced == 0);
+    for (const auto& s : slots) newly_admitted.push_back(s.active && s.produced <= 1);
     while (!halted()) {
         bool first = false;
         for (size_t b = 0; b < slots.size(); ++b) {

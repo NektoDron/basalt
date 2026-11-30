@@ -4,7 +4,7 @@
     prompt_yield_test.py ENGINE MODEL.basalt [ENGINE ARGS...]
 
 Requires a GPU. Exercises both slot zero and a secondary slot through the native protocol, without HTTP.
-The short admission deliberately defers its first token: its BDONE must precede the resumed long read's REUSED.
+The short admission may defer its first token or send it at admission: its BDONE must precede the long read's REUSED.
 """
 from __future__ import annotations
 
@@ -68,8 +68,9 @@ def resume_beside_short(eng: Engine, slot: int, ids: list[int], short: list[int]
         if f[0] == "REUSED" and int(f[1]) < len(short) - 1:
             raise RuntimeError(f"the warmed short request lost its prefix: {f}")
         if f[0] == "BADM":
-            if f[1:] != [str(other), "2"]:
-                raise RuntimeError(f"the short admission did not defer its first window: {f}")
+            if f[1] != str(other) or f[2] not in ("1", "2"):
+                raise RuntimeError(f"the short admission did not continue in its slot: {f}")
+            print(" ".join(f), flush=True)
             break
     send(eng, "BGEN", slot, ids)
     short_done, long_done, resumed = False, False, False

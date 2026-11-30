@@ -34,7 +34,7 @@ work, running state and draft context have landed and shared prompt workspaces h
 `stop` callback does not provide that guarantee. The resumed part keeps its original chunk partition.
 
 The session driver parks only a solo text read in its own slot, with the prompt cache enabled. Before that read
-continues, newly admitted slots with a deferred prompt tail get a turn of up to sixteen tokens, so framing tokens
+continues, newly admitted slots with zero or one output token get a turn of up to sixteen tokens, so framing tokens
 can pass through the server's stream parser too. A parked partition belongs to the exact
 prompt; a changed suffix can reuse its valid prefix but does not inherit the partition. Adapters that do not opt in
 keep exclusive prompt reads.
