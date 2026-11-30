@@ -2,6 +2,7 @@
 // chances or max-min fair over its own window, and the first-fit groups that run as one batch (CPU).
 #include "program/serve/batch_plan.hpp"
 #include "program/serve/prompt_window.hpp"
+#include "basalt/model/prefill_yield.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -53,6 +54,35 @@ void prompt_windows() {
     check(!prompt_decode_windows(start, ready, [] { return false; }), "a failed batch window ends the read");
 }
 
+void prompt_yield() {
+    using basalt::program::serve::prompt_yield_queue;
+    std::deque<std::string> commands = {"PMATCH 9", "BSTOP 2", "BYIELD 3", "QUIT"};
+    check(!prompt_yield_queue(commands, 1) && commands == std::deque<std::string>{"PMATCH 9", "BSTOP 2", "QUIT"},
+          "a stale yield cannot park another slot and leaves control commands ordered");
+    commands = {"PMATCH 9", "BYIELD 1", "BSTOP 2"};
+    check(prompt_yield_queue(commands, 1) && commands == std::deque<std::string>{"PMATCH 9", "BSTOP 2"},
+          "a read finds its own yield behind pending commands without consuming them");
+    check(!prompt_yield_queue(commands, 1), "one yield request parks a read once");
+
+    using basalt::model::prefill_chunk_rows;
+    bool same = true;
+    for (int n : {65, 4097, 8193, 108691}) {
+        for (int cap : {4096, 8192}) {
+            const int rows = prefill_chunk_rows(n, cap);
+            std::vector<int> original, resumed;
+            for (int at = 0; at < n; at += rows) original.push_back(std::min(at + rows, n));
+            for (int pause = 1; pause < (int) original.size(); ++pause) {
+                resumed.assign(original.begin(), original.begin() + pause);
+                const int start = original[(size_t) pause - 1];
+                const int next = prefill_chunk_rows(n - start, cap, rows);
+                for (int at = start; at < n; at += next) resumed.push_back(std::min(at + next, n));
+                same = same && original == resumed;
+            }
+        }
+    }
+    check(same, "resuming every chunk of uneven prompt parts preserves every original boundary without rereading rows");
+}
+
 using Groups = std::vector<std::vector<size_t>>;
 
 // every window in exactly one group, and no group over the cap
@@ -74,6 +104,7 @@ bool sound(const std::vector<int>& rows, const Groups& g, int cap) {
 
 int main() {
     prompt_windows();
+    prompt_yield();
     using basalt::program::serve::batch_groups;
     using basalt::program::serve::batch_fair_shares;
     using basalt::program::serve::batch_shares;

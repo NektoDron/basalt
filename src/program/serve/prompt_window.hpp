@@ -10,6 +10,17 @@
 
 namespace basalt::program::serve {
 
+/// A prompt may release control without consuming commands belonging to another request or the serving loop.
+inline bool prompt_yield_queue(std::deque<std::string>& lines, int slot) {
+    for (auto it = lines.begin(); it != lines.end();) {
+        if (it->rfind("BYIELD ", 0) != 0) { ++it; continue; }
+        const int b = std::atoi(it->c_str() + 7);
+        it = lines.erase(it);
+        if (b == slot) return true;
+    }
+    return false;
+}
+
 /// Apply leading stops for active slots. Any other command keeps its place before the next window.
 template <class Slot>
 bool prompt_window_queue(std::deque<std::string>& lines, std::vector<Slot>& slots) {
