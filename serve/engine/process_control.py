@@ -266,7 +266,7 @@ class EngineControl:
 
     @property
     def sleep_migratable(self) -> bool:
-        return bool(self.parked and len(self.parked) == 1 and suspend.available())
+        return bool(self.asleep and self.parked and len(self.parked) == 1 and suspend.available())
 
     def sleep(self, ram_check=None, timeout: float = 120.0) -> dict:
         """SLEEP: the engine gives its expert cache's VRAM back (its experts stay in RAM), then the driver moves the

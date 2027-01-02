@@ -90,9 +90,12 @@ class PoolRouting(Base):
             with self.subTest(shown=shown):
                 self.router.current = shown
                 shown.engine.parked = {0: 256}
+                shown.engine.asleep = True
                 with patch("serve.engine.process_control.suspend.available", return_value=True):
                     self.assertTrue(shown.engine.sleep_migratable)
                     self.assertEqual(self.get("/v1/status")[1]["sleep_migratable"], shown is self.svcs["B"])
+                    shown.engine.asleep = False
+                    self.assertFalse(self.get("/v1/status")[1]["sleep_migratable"])
 
     def _check_wake_cannot_migrate_pool(self, idle_index):
         idle, held = self._pool_with_one_idle_replica(idle_index)
